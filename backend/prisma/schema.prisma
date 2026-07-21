@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+enum ChatType {
+  PRIVATE
+  GROUP
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  PDF
+  VOICE
+  SYSTEM
+}
+
+enum MessageStatusType {
+  SENT
+  DELIVERED
+  SEEN
+}
+
+enum NotificationType {
+  MESSAGE
+  MENTION
+  GROUP_INVITE
+  SYSTEM
+}
+
+model User {
+  id                   String             @id @default(auto()) @map("_id") @db.ObjectId
+  email                String             @unique
+  username             String             @unique
+  password             String
+  fullName             String             @map("full_name")
+  bio                  String?
+  avatarUrl            String?            @map("avatar_url")
+  isOnline             Boolean            @default(false) @map("is_online")
+  lastSeen             DateTime?          @map("last_seen")
+  isEmailVerified      Boolean            @default(false) @map("is_email_verified")
+  resetPasswordToken   String?            @map("reset_password_token")
+  resetPasswordExpires DateTime?          @map("reset_password_expires")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+
+  chatMembers          ChatMember[]
+  messages             Message[]          @relation("MessageSender")
+  reactions            MessageReaction[]
+  messageStatuses      MessageStatus[]
+  notifications        Notification[]
+  refreshTokens        RefreshToken[]
+  blockedUsers         BlockedUser[]      @relation("Blocker")
+  blockedBy            BlockedUser[]      @relation("Blocked")
+  adminChats           Chat[]             @relation("ChatAdmin")
+
+  @@index([isOnline])
+  @@map("users")
+}
+
+model Chat {
+  id          String       @id @default(auto()) @map("_id") @db.ObjectId
+  type        ChatType     @default(PRIVATE)
+  name        String?
+  description String?
+  avatarUrl   String?      @map("avatar_url")
+  createdById String?      @map("created_by_id") @db.ObjectId
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  createdBy   User?        @relation("ChatAdmin", fields: [createdById], references: [id])
+  members     ChatMember[]
+  messages    Message[]
+
+  @@index([type])
+  @@index([updatedAt])
+  @@map("chats")
+}
+
+model ChatMember {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  chatId     String    @map("chat_id") @db.ObjectId
+  userId     String    @map("user_id") @db.ObjectId
+  isAdmin    Boolean   @default(false) @map("is_admin")
+  nickname   String?
+  joinedAt   DateTime  @default(now()) @map("joined_at")
+  leftAt     DateTime? @map("left_at")
+  lastReadAt DateTime? @map("last_read_at")
+  isMuted    Boolean   @default(false) @map("is_muted")
+
+  chat       Chat      @relation(fields: [chatId], references: [id])
+  user       User      @relation(fields: [userId], references: [id])
+
+  @@unique([chatId, userId])
+  @@index([userId])
+  @@index([chatId])
+  @@map("chat_members")
+}
+
+model Message {
+  id                String      @id @default(auto()) @map("_id") @db.ObjectId
+  chatId            String      @map("chat_id") @db.ObjectId
+  senderId          String      @map("sender_id") @db.ObjectId
+  type              MessageType @default(TEXT)
+  content           String?
+  mediaUrl          String?     @map("media_url")
+  mediaPublicId     String?     @map("media_public_id")
+  mediaMimeType     String?     @map("media_mime_type")
+  mediaSize         Int?        @map("media_size")
+  replyToId         String?     @map("reply_to_id") @db.ObjectId
+  forwardedFromId   String?     @map("forwarded_from_id") @db.ObjectId
+  isEdited          Boolean     @default(false) @map("is_edited")
+  editedAt          DateTime?   @map("edited_at")
+  deletedForAll     Boolean     @default(false) @map("deleted_for_all")
+  deletedAt         DateTime?   @map("deleted_at")
+  deletedForUserIds String[]    @default([]) @map("deleted_for_user_ids")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  chat              Chat        @relation(fields: [chatId], references: [id])
+  sender            User        @relation("MessageSender", fields: [senderId], references: [id])
+  replyTo           Message?    @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies           Message[]   @relation("MessageReplies")
+  reactions         MessageReaction[]
+  statuses          MessageStatus[]
+
+  @@index([chatId, createdAt])
+  @@index([senderId])
+  @@index([replyToId])
+  @@map("messages")
+}
+
+model MessageReaction {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  messageId String   @map("message_id") @db.ObjectId
+  userId    String   @map("user_id") @db.ObjectId
+  emoji     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  message   Message  @relation(fields: [messageId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+  @@map("message_reactions")
+}
+
+model MessageStatus {
+  id        String            @id @default(auto()) @map("_id") @db.ObjectId
+  messageId String            @map("message_id") @db.ObjectId
+  userId    String            @map("user_id") @db.ObjectId
+  status    MessageStatusType @default(SENT)
+  updatedAt DateTime          @updatedAt @map("updated_at")
+
+  message   Message           @relation(fields: [messageId], references: [id])
+  user      User              @relation(fields: [userId], references: [id])
+
+  @@unique([messageId, userId])
+  @@index([userId, status])
+  @@index([messageId])
+  @@map("message_status")
+}
+
+model Notification {
+  id        String           @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String           @map("user_id") @db.ObjectId
+  type      NotificationType @default(MESSAGE)
+  title     String
+  body      String
+  data      Json?
+  isRead    Boolean          @default(false) @map("is_read")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user      User             @relation(fields: [userId], references: [id])
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model RefreshToken {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @map("user_id") @db.ObjectId
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  userAgent String?  @map("user_agent")
+  ipAddress String?  @map("ip_address")
+
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model BlockedUser {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  blockerId String   @map("blocker_id") @db.ObjectId
+  blockedId String   @map("blocked_id") @db.ObjectId
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+  @@index([blockedId])
+  @@map("blocked_users")
+}
